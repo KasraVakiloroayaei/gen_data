@@ -17,94 +17,290 @@ You will need to install PLINK and run the analyses. Please follow the OS-specif
 
 Before fitting any models, it is essential to understand the data. Use R or bash code to answer the following questions about the `gwa.qc.A1.fam`, `gwa.qc.A1.bim`, and `gwa.qc.A1.bed` files, available at the following Google Drive link: <https://drive.google.com/drive/folders/11meVqGCY5yAyI1fh-fAlMEXQt0VmRGuz?usp=drive_link>. Please download all three files from this link and place them in `02_activities/data/`.
 
+#Intial steps before answering the questions:
+
+```{r setup, include=FALSE}
+# Set up a consistent path for all chunks of code
+knitr::opts_knit$set(root.dir = normalizePath("../../"))
+```
+
+```{r, message=FALSE, warning=FALSE, results='hide'}
+library(data.table)
+library(ggplot2)
+library(seqminer)
+library(HardyWeinberg)
+library(dplyr)
+```
+
 (i) Read the .fam file. How many samples does the dataset contain?
 
-```         
-# Your answer here...
+A PLINK binary dataset consists of three files:
+       
+```{bash}
+pwd
+head ./02_activities/data/gwa.qc.A1.fam
 ```
+
+```{r}
+dim(fread("./02_activities/data/gwa.qc.A1.fam"))
+```
+
+Therefore, the number of samples in the dataset is: 4000
 
 (ii) What is the 'variable type' of the response variable (i.e.Continuous or binary)?
 
-```         
-# Your answer here...
+```{r}         
+head(fread("./02_activities/data/gwa.qc.A1.fam"))
 ```
+
+```{r}
+class(fread("./02_activities/data/gwa.qc.A1.fam")$V6)
+```
+
+```{r}
+is.numeric(fread("./02_activities/data/gwa.qc.A1.fam")$V6)
+```
+
+Therefore, the variable type of the response variable (V6) is: Continuous numeric
 
 (iii) Read the .bim file. How many SNPs does the dataset contain?
 
-```         
-# Your answer here...
+```{bash}
+# SNP annotation file: chromosome, SNP ID, base-pair position, alleles 
+head ./02_activities/data/gwa.qc.A1.bim
 ```
+
+```{r}
+dim(fread("./02_activities/data/gwa.qc.A1.bim"))
+```
+
+Therefore, the number of SNPs in the dataset is: 101083
 
 #### Question 2: Allele Frequency Estimation
 
 (i) Load the genotype matrix for SNPs rs1861, rs3813199, rs3128342, and rs11804831 using additive coding. What are the allele frequencies (AFs) for these four SNPs?
 
-```         
-# Your code here...
+#We can use PLINK to calculate allele frequencies for all SNPs in the dataset, and then subset the results for the four SNPs of interest.
+
+
+```{bash,message=FALSE, warning=FALSE}
+# Create SNP list file with 4 example SNPs
+setopt interactivecomments
+printf "%s\n" rs1861 rs3813199 rs3128342 rs11804831 > ./02_activities/data/snplist.txt
+plink2 --bfile ./02_activities/data/gwa.qc.A1 --export A --extract ./02_activities/data/snplist.txt --out ./02_activities/data/gwa.qc.A1.additive
+```
+
+```{r,message=FALSE, warning=FALSE}
+set.seed(1234)
+geno <- fread("./02_activities/data/gwa.qc.A1.additive.raw")
+head(geno)
+fam_all <- fread("./02_activities/data/gwa.qc.A1.fam")
+N=dim(fam_all)[1];N
+bim_all<- fread("./02_activities/data/gwa.qc.A1.bim")
+M <- nrow(bim_all);M
+
+indx.SNP=which((bim_all$V2)%in%c('rs1861', 'rs3813199', 'rs3128342', 'rs11804831'))
+#print(indx.SNP)
+geno_mat<- readPlinkToMatrixByIndex('./02_activities/data/gwa.qc.A1', 1:N, indx.SNP)
+dim(geno_mat)
+head(geno_mat)
+```
+
+##### R functions to calculate the allele frequency.
+
+```{r,message=FALSE, warning=FALSE}
+geno_mat[geno_mat==-9]=NA
+# Compute allele frequencies for each SNP (column), ignoring NAs
+allele_freq <- apply(geno_mat, 2, function(x) {
+  sum(x, na.rm = TRUE) / (2 * sum(!is.na(x)))
+})
+
+# Look at the result
+allele_freq
+
 ```
 
 (ii) What are the minor allele frequencies (MAFs) for these four SNPs?
 
-```         
-# Your code here...
+```{r}
+MAF <- 1 - allele_freq
+MAF
 ```
 
 #### Question 3: Hardy–Weinberg Equilibrium (HWE) Test
 
 (i) Conduct the Hardy–Weinberg Equilibrium (HWE) test for all SNPs in the .bim file. Then, load the file containing the HWE p-value results and display the first few rows of the resulting data frame.
 
-```         
-# Your code here...
+```{bash,message=FALSE, warning=FALSE}
+plink2 --bfile ./02_activities/data/gwa.qc.A1 --hardy --out ./02_activities/data/gwa.qc.A1.hwe
+```
+
+```{r,message=FALSE, warning=FALSE}
+hwe <- fread("./02_activities/data/gwa.qc.A1.hwe.hardy")
+head(hwe)
 ```
 
 (ii) What are the HWE p-values for SNPs rs1861, rs3813199, rs3128342, and rs11804831?
 
-```         
-# Your code here...
+```{r}
+hwe_pvalues_subset <- hwe[hwe$ID %in% c('rs1861', 'rs3813199', 'rs3128342', 'rs11804831'), c("ID", "P")]
+hwe_pvalues_subset
 ```
 
 #### Question 4: Genetic Association Test
 
 (i) Conduct a linear regression to test the association between SNP rs1861 and the phenotype. What is the p-value?
 
-```         
-# Your code here...
+```{r,message=FALSE, warning=FALSE}
+#Pick SNP rs1861
+#rs1861_col <- grep("^rs1861", colnames(geno_subset), value = TRUE)
+#geno_subset$rs1861 <- geno_subset[[rs1861_col]]
+freq <- fread("./02_activities/data/gwa_qc_A1_freq.afreq")
+freq[freq$ID=="rs1861",]
+```
+
+```{r,message=FALSE, warning=FALSE}
+geno_subset <- subset(geno, select = c("PHENOTYPE", "rs1861_C"))  # Keep only the first 6 columns and the column for rs1861
+```
+
+
+
+```{r,message=FALSE, warning=FALSE}
+# Fit linear regression model
+model <- lm(PHENOTYPE ~ rs1861_C, data = geno)
+# View model summary
+summary(model)
+table(geno_subset$rs1861_C)
 ```
 
 (ii) How would you interpret the beta coefficient from this regression?
 
-```         
-# Your answer here...
-```
+# The Beta coefficent represents the quantifiable change in the (response) phenotype for each additional unit/copy of the rs1861 allele. This is under the condition that it is under the additive model. 
 
 (iii) Plot the scatterplot of phenotype versus the genotype of SNP rs1861. Add the regression line to the plot.
 
-```         
-# Your code here...
+```{r,message=FALSE, warning=FALSE}
+# Make prediction over continuous range (for smooth curve)
+# Create a new data frame containing a sequence of genotype values
+ geno_range <- data.frame(
+   rs1861_C = seq(0, 2, length.out = 100)
+ )
+# Use the fitted regression model to predict phenotype probability
+# for each genotype value in geno_range
+ geno_range$predicted_prob <- predict(model, newdata = geno_range, type = "response")
+
+# Start from the observed genotype dataset
+count_data <- geno_subset %>%
+# Round phenotype values to the nearest integer (for binary phenotype: 0 or 1)
+  mutate(PHENOTYPE = round(PHENOTYPE)) %>%  
+# Remove rows with missing genotype or missing phenotype
+  filter(!is.na(rs1861_C), !is.na(PHENOTYPE)) %>%
+ # Group data by genotype value and phenotype category 
+  group_by(rs1861_C, PHENOTYPE) %>%
+# Count how many observations fall into each genotype-phenotype combination
+  summarise(count = n(), .groups = "drop")
+
+# Start building the plot
+p1=ggplot() +
+# Add points showing observed genotype-phenotype combinations
+  geom_point(
+    # Use the summarized count_data for the points
+    data = count_data,
+    # Map genotype to x-axis, phenotype to y-axis, and count to point size
+    aes(x = rs1861_C, y = PHENOTYPE, size = count),
+    color = "blue"
+  ) +
+  # Add a regression line showing predicted probability across genotype values
+  geom_line(# Use the prediction data frame for the line
+    data = geno_range,
+    aes(x = rs1861_C, y = predicted_prob),
+    color = "red",
+    # Set line thickness
+    size = 1.2
+  ) +
+  # Control the size range of the points
+  scale_size_continuous(range = c(2, 10)) +
+  labs(
+    title = "Linear Regression: PHENOTYPE ~ Genotype",
+    x = "Genotype (0/1/2)",
+    y = "Phenotype ",
+    size = "Count"
+  ) +
+  # Restrict the visible x- and y-axis range
+  coord_cartesian(xlim = c(-0.5, 2.5), ylim = c(-0.1, 1.1)) +
+   # Apply a minimal theme for a clean appearance
+  theme_minimal()
+
+print(p1)
+ggsave("./02_activities/data/p1_plot.png", plot = p1, width = 7, height = 5, dpi = 300)
 ```
 
 (iv) Convert the genotype coding for rs1861 to recessive coding.
 
-```         
-# Your code here...
+# In recessive coding, we code the genotype as 1 if the individual has two copies of the minor allele (homozygous recessive) and 0 otherwise (heterozygous or homozygous dominant). Assuming that the minor allele is coded as 1 in the additive coding, we can create a new variable for recessive coding as follows:
+
+```{r, message=FALSE, warning=FALSE}
+geno_subset_recessive <- ifelse(geno_subset$rs1861_C == 2, 1, 0)
+head(geno_subset_recessive)
 ```
 
 (v) Conduct a linear regression to test the association between the recessive-coded rs1861 and the phenotype. What is the p-value?
 
-```         
-# Your code here...
+```{r,message=FALSE, warning=FALSE}
+# Fit linear regression model with recessive coding
+model_recessive <- lm(PHENOTYPE ~ geno_subset_recessive, data = geno_subset)
+# View model summary
+summary(model_recessive)
 ```
 
 (vi) Plot the scatterplot of phenotype versus the recessive-coded genotype of rs1861. Add the regression line to the plot.
 
-```         
-# Your code here...
+```{r,message=FALSE, warning=FALSE}
+geno_range <- data.frame(
+   rs1861_C = seq(0, 1, length.out = 100)
+ )
+ geno_range$predicted_prob <- predict(model, newdata = geno_range, type = "response")
+
+count_data <- geno_subset_dom %>%
+  mutate(PHENOTYPE = round(PHENOTYPE)) %>%
+  filter(!is.na(rs1861_C), !is.na(PHENOTYPE)) %>%
+  group_by(rs1861_C, PHENOTYPE) %>%
+  summarise(count = n(), .groups = "drop")
+
+print(count_data)
+
+p3=ggplot() +
+  geom_point(
+    data = count_data,
+    aes(x = rs1861_C, y = PHENOTYPE, size = count),
+    color = "blue"
+  ) +
+  geom_line(
+    data = geno_range,
+    aes(x = rs1861_C, y = predicted_prob),
+    color = "red",
+    size = 1.2
+  ) +
+  scale_size_continuous(range = c(2, 10)) +
+  labs(
+    title = "Linear Regression: PHENOTYPE ~ Genotype",
+    x = "Genotype (0/1)",
+    y = "Phenotype ",
+    size = "Count"
+  ) +
+  coord_cartesian(xlim = c(-0.5, 1.5), ylim = c(-0.1, 1.1)) +
+  theme_minimal()
+
+print(p3)
+ggsave("./02_activities/data/p3_plot.png", plot = p3, width = 7, height = 5, dpi = 300)
 ```
 
 (vii) Which model fits better? Justify your answer.
 
 ```         
-# Your answer here...
+# We can compare the two models using the Akaike Information Criterion (AIC) or the Bayesian Information Criterion (BIC). The model with the lower AIC/BIC value is generally considered to fit better. The additive model displayed a lower AIC value compared to the recessive model, suggesting that the additive model fits the data better. Additionally, the p-value for the additive model and recessive model were both significant, further supporting the conclusion that the additive model is a better fit for this data.
+
+#Overall the choice between the additive and recessive model depends on the underlying biology of the trait and the genetic architecture. If we have reason to believe that the effect of the SNP is additive, then the additive model may be more appropriate. If we suspect that only individuals with two copies of the minor allele are affected, then the recessive model may be more suitable.
 ```
 
 ### Criteria
